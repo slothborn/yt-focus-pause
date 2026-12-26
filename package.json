@@ -1,0 +1,13 @@
+{
+  "name": "yt-focus-pause",
+  "version": "1.0.0",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "bun scripts/build.js",
+    "package": "bun scripts/package.js",
+    "test": "bun test",
+    "release": "bun test && bun run package && bun scripts/release.js"
+  }
+}

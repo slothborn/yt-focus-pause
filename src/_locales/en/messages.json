@@ -1,0 +1,104 @@
+{
+  "language": {
+    "message": "en"
+  },
+  "extensionName": {
+    "message": "YT Focus Pause"
+  },
+  "description": {
+    "message": "Pause YouTube when you switch tabs or windows. Resume when you return, respect manual pauses and let selected videos play."
+  },
+  "toggleCommand": {
+    "message": "Toggle YT Focus Pause"
+  },
+  "autoPause": {
+    "message": "Auto-pause"
+  },
+  "loading": {
+    "message": "Loading…"
+  },
+  "keepPlaying": {
+    "message": "Keep this video playing"
+  },
+  "checking": {
+    "message": "Checking this tab…"
+  },
+  "pauseWhen": {
+    "message": "Pause when"
+  },
+  "pauseOnTabSwitch": {
+    "message": "Switching tabs"
+  },
+  "pauseOnWindowBlur": {
+    "message": "Switching windows or desktops"
+  },
+  "onReturn": {
+    "message": "On return"
+  },
+  "resumeOnReturn": {
+    "message": "Resume automatically"
+  },
+  "keepManualPauses": {
+    "message": "Keep manual pauses"
+  },
+  "protectFocusClick": {
+    "message": "Protect the first click"
+  },
+  "protectHint": {
+    "message": "Click the video to refocus without pausing"
+  },
+  "controls": {
+    "message": "Browser controls"
+  },
+  "showBadges": {
+    "message": "Show toolbar badges"
+  },
+  "useShortcut": {
+    "message": "Keyboard shortcut"
+  },
+  "enabled": {
+    "message": "Enabled"
+  },
+  "disabled": {
+    "message": "Disabled"
+  },
+  "excepted": {
+    "message": "Auto-pause off for this video"
+  },
+  "openVideo": {
+    "message": "Open a YouTube video to use this"
+  },
+  "enableFirst": {
+    "message": "Turn on auto-pause first"
+  },
+  "thisTab": {
+    "message": "Only in this tab"
+  },
+  "playsInBackground": {
+    "message": "Plays in the background"
+  },
+  "unassigned": {
+    "message": "Unassigned"
+  },
+  "unavailable": {
+    "message": "Unavailable"
+  },
+  "saveError": {
+    "message": "Couldn’t save this setting. Try again."
+  },
+  "refreshTab": {
+    "message": "Refresh the YouTube tab to set a video exception."
+  },
+  "videoChanged": {
+    "message": "The video changed. Check the current video and try again."
+  },
+  "backgroundError": {
+    "message": "Couldn’t change background playback. Reopen the popup to retry."
+  },
+  "toggleError": {
+    "message": "Couldn’t change auto-pause. Check the switch and try again."
+  },
+  "readError": {
+    "message": "Couldn’t read settings. Reopen the popup to retry."
+  }
+}

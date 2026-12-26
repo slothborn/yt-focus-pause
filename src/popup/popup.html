@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>YT Focus Pause</title>
+    <link rel="stylesheet" href="popup.css">
+    <script defer src="popup.js"></script>
+  </head>
+  <body>
+    <header>
+      <img id="icon" src="icons/enabled-48.png" alt="" width="28" height="28">
+      <h1>YT Focus Pause</h1>
+    </header>
+    <main>
+      <button id="toggle" type="button" role="switch" aria-checked="false" aria-labelledby="label" disabled>
+        <span>
+          <strong id="label" data-message="autoPause"></strong>
+          <span id="status" aria-live="polite" data-message="loading"></span>
+        </span>
+        <span class="track" aria-hidden="true"></span>
+      </button>
+      <button id="background" type="button" role="switch" aria-checked="false"
+              aria-labelledby="background-label" aria-describedby="scope" disabled>
+        <span>
+          <strong id="background-label" data-message="keepPlaying"></strong>
+          <span id="scope" data-message="checking"></span>
+        </span>
+        <span class="track" aria-hidden="true"></span>
+      </button>
+      <section aria-labelledby="pause-heading">
+        <h2 id="pause-heading" data-message="pauseWhen"></h2>
+        <button type="button" id="pauseOnTabSwitch" role="switch" aria-checked="false" disabled>
+          <span data-message="pauseOnTabSwitch"></span> <span class="track" aria-hidden="true"></span>
+        </button>
+        <button type="button" id="pauseOnWindowBlur" role="switch" aria-checked="false" disabled>
+          <span data-message="pauseOnWindowBlur"></span> <span class="track" aria-hidden="true"></span>
+        </button>
+      </section>
+      <section aria-labelledby="return-heading">
+        <h2 id="return-heading" data-message="onReturn"></h2>
+        <button type="button" id="resumeOnReturn" role="switch" aria-checked="false" disabled>
+          <span data-message="resumeOnReturn"></span> <span class="track" aria-hidden="true"></span>
+        </button>
+        <button type="button" id="keepManualPauses" role="switch" aria-checked="false" disabled>
+          <span data-message="keepManualPauses"></span> <span class="track" aria-hidden="true"></span>
+        </button>
+        <button type="button" id="protectFocusClick" role="switch" aria-checked="false" disabled
+                aria-labelledby="protect-label" aria-describedby="protect-hint">
+          <span><span id="protect-label" data-message="protectFocusClick"></span>
+            <small id="protect-hint" data-message="protectHint"></small>
+          </span>
+          <span class="track" aria-hidden="true"></span>
+        </button>
+      </section>
+      <section aria-labelledby="controls-heading">
+        <h2 id="controls-heading" data-message="controls"></h2>
+        <button type="button" id="showBadges" role="switch" aria-checked="false" disabled>
+          <span data-message="showBadges"></span> <span class="track" aria-hidden="true"></span>
+        </button>
+        <button type="button" id="useShortcut" role="switch" aria-checked="false" disabled>
+          <span><span data-message="useShortcut"></span> <kbd id="shortcut">…</kbd></span>
+          <span class="track" aria-hidden="true"></span>
+        </button>
+      </section>
+      <p id="error" role="alert" hidden></p>
+    </main>
+  </body>
+</html>

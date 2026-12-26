@@ -1,0 +1,104 @@
+{
+  "language": {
+    "message": "pt-BR"
+  },
+  "extensionName": {
+    "message": "YT Focus Pause"
+  },
+  "description": {
+    "message": "Pause o YouTube ao trocar de aba ou janela. Retome ao voltar, respeite pausas manuais e deixe vídeos escolhidos tocando."
+  },
+  "toggleCommand": {
+    "message": "Ativar ou desativar o YT Focus Pause"
+  },
+  "autoPause": {
+    "message": "Pausa automática"
+  },
+  "loading": {
+    "message": "Carregando…"
+  },
+  "keepPlaying": {
+    "message": "Manter este vídeo tocando"
+  },
+  "checking": {
+    "message": "Verificando esta aba…"
+  },
+  "pauseWhen": {
+    "message": "Pausar ao"
+  },
+  "pauseOnTabSwitch": {
+    "message": "Trocar de aba"
+  },
+  "pauseOnWindowBlur": {
+    "message": "Trocar de janela ou área de trabalho"
+  },
+  "onReturn": {
+    "message": "Ao voltar"
+  },
+  "resumeOnReturn": {
+    "message": "Retomar automaticamente"
+  },
+  "keepManualPauses": {
+    "message": "Manter pausas manuais"
+  },
+  "protectFocusClick": {
+    "message": "Proteger o primeiro clique"
+  },
+  "protectHint": {
+    "message": "Clique no vídeo para voltar sem pausar"
+  },
+  "controls": {
+    "message": "Controles do navegador"
+  },
+  "showBadges": {
+    "message": "Mostrar indicadores no ícone"
+  },
+  "useShortcut": {
+    "message": "Atalho de teclado"
+  },
+  "enabled": {
+    "message": "Ativada"
+  },
+  "disabled": {
+    "message": "Desativada"
+  },
+  "excepted": {
+    "message": "Pausa automática desativada neste vídeo"
+  },
+  "openVideo": {
+    "message": "Abra um vídeo do YouTube para usar"
+  },
+  "enableFirst": {
+    "message": "Ative a pausa automática primeiro"
+  },
+  "thisTab": {
+    "message": "Somente nesta aba"
+  },
+  "playsInBackground": {
+    "message": "Reprodução em segundo plano"
+  },
+  "unassigned": {
+    "message": "Não definido"
+  },
+  "unavailable": {
+    "message": "Indisponível"
+  },
+  "saveError": {
+    "message": "Não foi possível salvar. Tente novamente."
+  },
+  "refreshTab": {
+    "message": "Recarregue a aba do YouTube para adicionar uma exceção."
+  },
+  "videoChanged": {
+    "message": "O vídeo mudou. Confira o vídeo atual e tente novamente."
+  },
+  "backgroundError": {
+    "message": "Não foi possível alterar a reprodução em segundo plano. Reabra o painel e tente novamente."
+  },
+  "toggleError": {
+    "message": "Não foi possível alterar a pausa automática. Confira a opção e tente novamente."
+  },
+  "readError": {
+    "message": "Não foi possível ler as configurações. Reabra o painel e tente novamente."
+  }
+}

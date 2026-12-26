@@ -41,7 +41,7 @@ async function setup(initial = true, video = null, features = {}) {
     toggle: mock(async () => ({ enabled: !initial })),
   };
   await mountPopup({ getElementById: (name) => elements[name] }, api);
-  return { ...elements, api };
+  return { ...elements, api, initialSettings: { ...settings } };
 }
 
 test("popup renders the stored value, current shortcut, and toggle response", async () => {
@@ -142,15 +142,26 @@ test("feature switches load individually, save one key and stay configurable wit
   const popup = await setup(false, null, { useShortcut: false });
   for (const key of Object.keys(featureDefaults)) {
     const control = popup[key];
+    const initial = popup.initialSettings[key];
     expect(control.disabled).toBe(false);
-    expect(control["aria-checked"]).toBe(String(key !== "useShortcut"));
+    expect(control["aria-checked"]).toBe(String(initial));
     const saving = control.click();
     await control.click();
     await saving;
-    expect(popup.api.saveFeature).toHaveBeenLastCalledWith(key, key === "useShortcut");
-    expect(control["aria-checked"]).toBe(String(key === "useShortcut"));
+    expect(popup.api.saveFeature).toHaveBeenLastCalledWith(key, !initial);
+    expect(control["aria-checked"]).toBe(String(!initial));
   }
   expect(popup.api.saveFeature).toHaveBeenCalledTimes(Object.keys(featureDefaults).length);
+  expect(popup.api.toggle).not.toHaveBeenCalled();
+  expect(popup.status.textContent).toBe("Disabled");
+});
+
+test("instant play and pause starts off and stays independent of the master switch", async () => {
+  const popup = await setup(false);
+  expect(popup.instantPlayPause["aria-checked"]).toBe("false");
+  expect(popup.instantPlayPause.disabled).toBe(false);
+  await popup.instantPlayPause.click();
+  expect(popup.api.saveFeature).toHaveBeenCalledWith("instantPlayPause", true);
   expect(popup.api.toggle).not.toHaveBeenCalled();
   expect(popup.status.textContent).toBe("Disabled");
 });

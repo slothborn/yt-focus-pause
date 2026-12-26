@@ -32,9 +32,6 @@
   "pauseOnWindowBlur": {
     "message": "Switching windows or desktops"
   },
-  "onReturn": {
-    "message": "On return"
-  },
   "resumeOnReturn": {
     "message": "Resume automatically"
   },
@@ -55,6 +52,12 @@
   },
   "useShortcut": {
     "message": "Keyboard shortcut"
+  },
+  "playback": {
+    "message": "Playback"
+  },
+  "instantPlayPause": {
+    "message": "Instant play and pause"
   },
   "enabled": {
     "message": "Enabled"

@@ -32,9 +32,6 @@
   "pauseOnWindowBlur": {
     "message": "Trocar de janela ou área de trabalho"
   },
-  "onReturn": {
-    "message": "Ao voltar"
-  },
   "resumeOnReturn": {
     "message": "Retomar automaticamente"
   },
@@ -55,6 +52,12 @@
   },
   "useShortcut": {
     "message": "Atalho de teclado"
+  },
+  "playback": {
+    "message": "Reprodução"
+  },
+  "instantPlayPause": {
+    "message": "Reproduzir e pausar na hora"
   },
   "enabled": {
     "message": "Ativada"

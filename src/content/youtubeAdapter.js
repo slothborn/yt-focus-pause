@@ -2,11 +2,13 @@ import { createFocusClickGuard } from "../core/focusClickGuard.js";
 import { createPlaybackController } from "../core/playbackController.js";
 import { settingsDefaults } from "../shared/settings.js";
 import { currentVideo } from "./currentVideo.js";
+import { createInstantPlayback } from "./instantPlayback.js";
 
 export function attachYouTube(page, updateToolbar = () => {}, isActiveTab) {
   const { document } = page;
   const playback = createPlaybackController();
   const guard = createFocusClickGuard();
+  const instantPlayback = createInstantPlayback(page);
   const attached = new WeakSet();
   let resumed = new WeakSet();
   let settings = { ...settingsDefaults, enabled: false };
@@ -109,6 +111,7 @@ export function attachYouTube(page, updateToolbar = () => {}, isActiveTab) {
       if (!event.isTrusted) {
         return;
       }
+      instantPlayback.clear(video);
       playback.forget(video);
       resumed.delete(video);
     });
@@ -147,6 +150,7 @@ export function attachYouTube(page, updateToolbar = () => {}, isActiveTab) {
   function setSettings(next) {
     const previous = settings;
     settings = next;
+    instantPlayback.setActive(settings.enabled && settings.instantPlayPause);
     const masterChanged = previous.enabled !== settings.enabled;
     if (hasTabToolbar && (previous.showBadges !== settings.showBadges ||
         (masterChanged && exceptionId === null))) {
@@ -222,11 +226,15 @@ export function attachYouTube(page, updateToolbar = () => {}, isActiveTab) {
       if (resumed.has(video) && !video.paused && document.hasFocus() && !document.hidden) {
         event.preventDefault();
         event.stopImmediatePropagation();
+        instantPlayback.noteProtectedClick(video, event.detail);
       }
     });
   }, true);
+  // Registered after the focus guard so a protected click never reaches it.
+  page.addEventListener("click", instantPlayback.handleClick, true);
 
   function navigate() {
+    instantPlayback.clear();
     if (exceptionId !== null) {
       readSelection();
     }
@@ -236,6 +244,7 @@ export function attachYouTube(page, updateToolbar = () => {}, isActiveTab) {
   document.addEventListener("yt-navigate-finish", navigate);
   page.addEventListener("popstate", navigate);
   page.addEventListener("pagehide", () => {
+    instantPlayback.clear();
     setException(null);
   });
 

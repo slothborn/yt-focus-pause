@@ -46,9 +46,17 @@ A exceção termina ao desativá-la, mudar de vídeo, recarregar ou sair da pág
 
 Mantenha **Trocar de aba** ativado e desative **Trocar de janela ou área de trabalho**. Assim você pode trabalhar em outra janela enquanto assiste. Se selecionar outra aba na janela do vídeo, a reprodução pausa.
 
+### Reproduzir e pausar na hora
+
+Ative **Reproduzir e pausar na hora** para iniciar ou pausar a reprodução assim que clicar no vídeo principal ou no Short ativo. O ícone aparece imediatamente no centro e desaparece aos poucos. Essa opção vem desativada.
+
+Ao usar **K** ou a **barra de espaço**, o YouTube ainda decide quando exibir o ícone. A extensão pula a transição de entrada assim que a animação começa. Isso também vale para as teclas de mídia quando a página recebe o comando.
+
+O clique duplo continua ativando a tela cheia. A barra de controles, os anúncios, as prévias, os vídeos incorporados e os Shorts inativos mantêm o comportamento normal.
+
 ## Configurações
 
-As sete opções vêm ativadas. As alterações entram em vigor na hora e ficam salvas no perfil do navegador.
+Todas as opções vêm ativadas, exceto **Reproduzir e pausar na hora**. As alterações entram em vigor na hora e ficam salvas no perfil do navegador.
 
 | Opção | Quando ativada |
 | --- | --- |
@@ -57,6 +65,7 @@ As sete opções vêm ativadas. As alterações entram em vigor na hora e ficam 
 | Retomar automaticamente | Retoma o vídeo ao voltar. Desative para dar o play manualmente. |
 | Manter pausas manuais | Mantém o vídeo pausado se você o pausou. Desative para permitir a retomada automática nesse caso. |
 | Proteger o primeiro clique | Evita que o clique de retorno pause um vídeo que acabou de ser retomado. Se você pausou o vídeo, clicar nele dá o play normalmente. |
+| Reproduzir e pausar na hora | Remove o atraso de reprodução e pausa do YouTube no player principal e nos Shorts ativos. O ícone central aparece imediatamente e desaparece. Desativada por padrão. |
 | Mostrar indicadores no ícone | Mostra **BG** para a exceção e **OFF** quando a pausa automática está desativada. |
 | Atalho de teclado | Permite alternar a pausa automática pelo teclado. |
 
@@ -65,6 +74,8 @@ Para alterar o atalho no Chromium, acesse `chrome://extensions/shortcuts`. No Fi
 ## Se algo não funcionar
 
 Recarregue a aba e confira a permissão de acesso ao YouTube, a pausa automática e o indicador **BG**. Se o navegador bloquear a retomada automática, clique no vídeo para continuar.
+
+Se o play ou a pausa ainda parecerem atrasados, ative **Reproduzir e pausar na hora** no painel e recarregue a aba. Anúncios, prévias e vídeos incorporados mantêm o comportamento do YouTube.
 
 ## Privacidade
 

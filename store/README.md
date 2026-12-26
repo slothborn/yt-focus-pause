@@ -57,7 +57,7 @@ Control YouTube playback when the user leaves or returns to a tab or window, inc
 
 ### Permission justifications
 
-- **storage** saves the master switch and seven feature preferences locally so settings persist across sessions and apply to open YouTube tabs.
+- **storage** saves the master switch and eight feature preferences locally so settings persist across sessions and apply to open YouTube tabs.
 - `https://www.youtube.com/*` allows the extension to find matching tabs, observe focus and visibility, pause and resume the main player, and identify the current video for a tab-specific exception. It runs only in the top frame. No other site access is requested.
 - **Remote code** is not used. All executable extension code is included in the package.
 

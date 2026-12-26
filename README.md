@@ -46,9 +46,17 @@ The exception ends when you turn it off, switch videos, reload, leave the page o
 
 Leave **Switching tabs** on and turn **Switching windows or desktops** off. You can work in another window without pausing the video. Selecting a different tab in the video’s own window still pauses it.
 
+### Remove the play and pause delay
+
+Turn on **Instant play and pause** to play or pause as soon as you click the main video or active Short. The center icon appears at full opacity, then fades out. This option is off by default.
+
+With **K** or **Space**, YouTube still decides when to show the icon. The extension skips the fade-in when the animation starts. This also works with media keys when the page receives them.
+
+Double-click for fullscreen as usual. The control bar, ads, hover previews, embedded players and inactive Shorts keep their usual behavior.
+
 ## Settings
 
-All seven switches start on. Changes apply immediately and are saved in the current browser profile.
+Every switch starts on except **Instant play and pause**. Changes apply immediately and are saved in the current browser profile.
 
 | Switch | When enabled |
 | --- | --- |
@@ -57,6 +65,7 @@ All seven switches start on. Changes apply immediately and are saved in the curr
 | Resume automatically | Resume a video the extension paused when you return. Turn this off to press play each time. |
 | Keep manual pauses | Keep the video paused if you paused it yourself. Turn this off to let automatic resume also restart manually paused videos. |
 | Protect the first click | Prevent a click used to refocus the player from pausing a video that just resumed. A click on a manually paused video still plays it. |
+| Instant play and pause | Remove YouTube’s play and pause delay on the main player and active Shorts. The center icon appears immediately and fades out. Off by default. |
 | Show toolbar badges | Show **BG** for an exception and **OFF** when auto-pause is disabled. The tooltip still works with badges hidden. |
 | Keyboard shortcut | Let the assigned shortcut toggle auto-pause. Your browser may still reserve the keys when this switch is off. |
 
@@ -67,6 +76,7 @@ To change the shortcut, open `chrome://extensions/shortcuts` in Chromium. In Fir
 - **Nothing happens.** Refresh the YouTube tab after installing or updating. Check site access, the master switch, any **BG** exception and the two pause triggers.
 - **A video stays paused.** Check **Resume automatically**, then focus the YouTube window. Browser autoplay restrictions can block a restart. If several play and pause events arrive together, the extension favors staying paused. Press play to continue.
 - **The exception switch is unavailable.** Open a video on www.youtube.com and enable auto-pause. Inline previews and third-party embeds are excluded.
+- **Play or pause still feels delayed.** Turn on **Instant play and pause** in the popup and refresh the YouTube tab. Ads, hover previews and embedded players keep YouTube’s own behavior.
 
 ## Privacy
 

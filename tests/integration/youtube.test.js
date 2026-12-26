@@ -2,6 +2,13 @@ import { settingsDefaults } from "../../src/shared/settings.js";
 import { expect, test } from "bun:test";
 import { attachYouTube } from "../../src/content/youtubeAdapter.js";
 
+function defaultDetail(type) {
+  if (type === "dblclick") {
+    return 2;
+  }
+  return 1;
+}
+
 function eventTarget() {
   const listeners = new Map();
   return {
@@ -11,9 +18,19 @@ function eventTarget() {
       }
       listeners.get(type).push(listener);
     },
+    removeEventListener(type, listener) {
+      const registered = listeners.get(type);
+      if (!registered) {
+        return;
+      }
+      const index = registered.indexOf(listener);
+      if (index !== -1) {
+        registered.splice(index, 1);
+      }
+    },
     emit(type, properties = {}) {
       const event = {
-        type, target: this, timeStamp: 0, button: 0, isTrusted: true,
+        type, target: this, timeStamp: 0, button: 0, detail: defaultDetail(type), isTrusted: true,
         preventDefault() { this.cancelled = true; },
         stopImmediatePropagation() { this.stopped = true; },
         ...properties,
@@ -29,21 +46,108 @@ function eventTarget() {
   };
 }
 
+function makeStyle(initial = {}) {
+  const values = new Map(Object.entries(initial));
+  const priorities = new Map();
+  return {
+    setProperty(name, value, priority = "") {
+      values.set(name, value);
+      priorities.set(name, priority);
+    },
+    getPropertyValue(name) { return values.get(name) ?? ""; },
+    getPropertyPriority(name) { return priorities.get(name) ?? ""; },
+    removeProperty(name) {
+      const value = values.get(name) ?? "";
+      values.delete(name);
+      priorities.delete(name);
+      return value;
+    },
+  };
+}
+
 function makeVideo() {
+  const calls = [];
+  const player = {
+    adShowing: false,
+    children: [],
+    classList: {
+      contains(name) {
+        return player.adShowing && (name === "ad-showing" || name === "ad-interrupting");
+      },
+    },
+    append(element) {
+      this.children.push(element);
+      element.parent = this;
+    },
+    querySelector(selector) {
+      return selector === ".ytp-bezel" ? this.bezel : null;
+    },
+    querySelectorAll() {
+      return this.panels;
+    },
+    panels: [],
+  };
+  const wrapper = { style: makeStyle() };
+  player.bezelWrapper = wrapper;
+  player.bezel = {
+    visible: false,
+    style: makeStyle(),
+    classList: {
+      contains(name) { return name === "ytp-bezel"; },
+    },
+    parentElement: wrapper,
+    getClientRects() {
+      return this.visible ? [{}] : [];
+    },
+    closest(selector) {
+      return selector === ".html5-video-player" ? player : null;
+    },
+    getAnimations() {
+      return this.animations;
+    },
+    animations: [{
+      animationName: "ytp-delhi-modern-bezel-fadeout",
+      currentTime: 0,
+      effect: {
+        getKeyframes() {
+          return [
+            { opacity: "0", offset: 0 },
+            { opacity: "1", offset: 0.25 },
+            { opacity: "1", offset: 0.75 },
+            { opacity: "0", offset: 1 },
+          ];
+        },
+        getComputedTiming() {
+          return { duration: 1000, delay: 0 };
+        },
+      },
+    }],
+  };
   return {
     ...eventTarget(),
     paused: false,
     isConnected: true,
     played: { length: 1 },
+    player,
+    calls,
     matches: (selector) => selector === "video",
     closest(selector) {
+      if (selector === ".html5-video-player") {
+        return this.player;
+      }
       if (selector.startsWith("video") || this.preview || (this.inactive && selector.includes("ytd-reel"))) {
         return this;
       }
       return null;
     },
-    pause() { this.paused = true; },
-    async play() { this.paused = false; },
+    pause() {
+      this.paused = true;
+      this.calls.push("pause");
+    },
+    async play() {
+      this.paused = false;
+      this.calls.push("play");
+    },
   };
 }
 
@@ -54,10 +158,53 @@ function setup(updateToolbar, isActiveTab) {
     ...eventTarget(),
     focused: true,
     hidden: false,
+    activeElement: null,
     hasFocus() { return this.focused; },
+    createElementNS(namespace, tagName) {
+      return this.createElement(tagName);
+    },
+    createElement(tagName) {
+      return {
+        tagName,
+        style: { cssText: "" },
+        attributes: {},
+        children: [],
+        removed: false,
+        setAttribute(name, value) {
+          this.attributes[name] = value;
+        },
+        append(child) {
+          this.children.push(child);
+          child.parent = this;
+        },
+        remove() {
+          this.removed = true;
+          if (!this.parent) {
+            return;
+          }
+          const index = this.parent.children.indexOf(this);
+          if (index !== -1) {
+            this.parent.children.splice(index, 1);
+          }
+          this.parent = null;
+        },
+        animate(keyframes, options) {
+          const animation = {
+            keyframes,
+            options,
+            canceled: false,
+            cancel() { this.canceled = true; },
+            finish() { this.onfinish?.(); },
+          };
+          this.animation = animation;
+          return animation;
+        },
+      };
+    },
     querySelector: () => videos.find((candidate) => candidate.isConnected && !candidate.inactive),
     querySelectorAll: () => videos,
   };
+  const timers = [];
   const page = {
     location: new URL("https://www.youtube.com/watch?v=track"),
     performance: { now: () => 10 },
@@ -66,6 +213,16 @@ function setup(updateToolbar, isActiveTab) {
     MutationObserver: class {
       constructor(callback) { page.observe = callback; }
       observe() {}
+    },
+    setTimeout(callback, delay) {
+      timers.push({ callback, delay, cancelled: false });
+      return timers.length;
+    },
+    clearTimeout(id) {
+      const timer = timers[id - 1];
+      if (timer) {
+        timer.cancelled = true;
+      }
     },
   };
   const adapter = attachYouTube(page, updateToolbar, isActiveTab);
@@ -94,7 +251,7 @@ function setup(updateToolbar, isActiveTab) {
     videos.push(newVideo);
     page.observe([{ removedNodes: [], addedNodes: [{ querySelectorAll: () => [newVideo] }] }]);
   }
-  return { page, video, focus, visibility, add, configure, setEnabled, ...adapter };
+  return { page, video, timers, focus, visibility, add, configure, setEnabled, ...adapter };
 }
 
 test("KDE return and child element focus cannot restart video without window focus", () => {
@@ -559,4 +716,1009 @@ test("badge preferences refresh tab overrides without changing the exception", (
   expect(updates.at(-1)).toEqual({ enabled: true, allowed: true, showBadges: false });
   tab.focus(false);
   expect(tab.video.paused).toBe(false);
+});
+
+test("instant playback starts off, follows settings live and respects the master switch", () => {
+  const tab = setup();
+  const native = tab.page.emit("click", { target: tab.video });
+  expect(native.stopped).toBeUndefined();
+  expect(native.cancelled).toBeUndefined();
+  expect(tab.video.paused).toBe(false);
+  expect(tab.video.calls).toEqual([]);
+  expect(tab.video.player.children).toEqual([]);
+
+  tab.configure({ instantPlayPause: true });
+  expect(tab.video.player.children).toEqual([]);
+  const paused = tab.page.emit("click", { target: tab.video });
+  expect(paused.stopped).toBe(true);
+  expect(paused.cancelled).toBe(true);
+  expect(tab.video.paused).toBe(true);
+  expect(tab.video.calls).toEqual(["pause"]);
+
+  const overlay = tab.video.player.children[0];
+  expect(overlay.attributes["aria-hidden"]).toBe("true");
+  expect(overlay.style.cssText).toContain("position:absolute");
+  expect(overlay.style.cssText).toContain("pointer-events:none");
+  expect(overlay.style.cssText).toContain("opacity:1");
+  expect(overlay.children[0].tagName).toBe("svg");
+  expect(overlay.children[0].attributes.viewBox).toBe("0 0 24 24");
+  expect(overlay.children[0].children[0].attributes.d).toContain("M6 5h4v14H6z");
+  expect(overlay.animation.keyframes[0]).toEqual({ opacity: 1, offset: 0 });
+  expect(overlay.animation.keyframes[1]).toEqual({ opacity: 1, offset: 0.75 });
+  expect(overlay.animation.keyframes[2]).toEqual({ opacity: 0, offset: 1 });
+  expect(overlay.animation.options.duration).toBe(1000);
+  expect(overlay.animation.options.fill).toBe("forwards");
+
+  tab.setEnabled(false);
+  expect(overlay.removed).toBe(true);
+  expect(overlay.animation.canceled).toBe(true);
+  expect(tab.video.player.children).toEqual([]);
+
+  const ignored = tab.page.emit("click", { target: tab.video });
+  expect(ignored.stopped).toBeUndefined();
+  expect(tab.video.paused).toBe(true);
+  expect(tab.video.calls).toEqual(["pause"]);
+
+  tab.setEnabled(true);
+  const played = tab.page.emit("click", { target: tab.video });
+  expect(played.stopped).toBe(true);
+  expect(tab.video.paused).toBe(false);
+  expect(tab.video.calls).toEqual(["pause", "play"]);
+  const playOverlay = tab.video.player.children[0];
+  expect(playOverlay.children[0].children[0].attributes.d).toContain("M8 5v14l11-7z");
+});
+
+test("instant playback ignores modified, secondary, touch and synthetic clicks", () => {
+  const tab = setup();
+  tab.configure({ instantPlayPause: true });
+  const variants = [
+    { button: 1 },
+    { ctrlKey: true },
+    { shiftKey: true },
+    { altKey: true },
+    { metaKey: true },
+    { isTrusted: false },
+    { sourceCapabilities: { firesTouchEvents: true } },
+    { mozInputSource: 5 },
+  ];
+  for (const changes of variants) {
+    const event = tab.page.emit("click", { target: tab.video, ...changes });
+    expect(event.stopped).toBeUndefined();
+    expect(event.cancelled).toBeUndefined();
+  }
+  expect(tab.video.paused).toBe(false);
+  expect(tab.video.calls).toEqual([]);
+  expect(tab.video.player.children).toEqual([]);
+});
+
+test("instant playback leaves previews, inactive Shorts, ads and controls alone", () => {
+  const tab = setup();
+  tab.configure({ instantPlayPause: true });
+  const preview = makeVideo();
+  preview.preview = true;
+  tab.add(preview);
+  expect(tab.page.emit("click", { target: preview }).stopped).toBeUndefined();
+  expect(preview.calls).toEqual([]);
+  expect(preview.player.children).toEqual([]);
+
+  const inactive = makeVideo();
+  inactive.inactive = true;
+  tab.add(inactive);
+  expect(tab.page.emit("click", { target: inactive }).stopped).toBeUndefined();
+  expect(inactive.calls).toEqual([]);
+  expect(inactive.player.children).toEqual([]);
+
+  tab.video.player.adShowing = true;
+  expect(tab.page.emit("click", { target: tab.video }).stopped).toBeUndefined();
+  expect(tab.video.calls).toEqual([]);
+  expect(tab.video.player.children).toEqual([]);
+
+  const control = { closest: () => null };
+  expect(tab.page.emit("click", { target: control }).stopped).toBeUndefined();
+  expect(tab.video.calls).toEqual([]);
+  expect(tab.video.player.children).toEqual([]);
+});
+
+test("instant playback leaves open player panels to the page", () => {
+  const tab = setup();
+  tab.configure({ instantPlayPause: true });
+  tab.video.player.panels = [{ getClientRects: () => [{}] }];
+  const event = tab.page.emit("click", { target: tab.video });
+  expect(event.stopped).toBeUndefined();
+  expect(tab.video.calls).toEqual([]);
+  expect(tab.video.player.children).toEqual([]);
+  tab.video.player.panels = [{ getClientRects: () => [] }];
+  const hidden = tab.page.emit("click", { target: tab.video });
+  expect(hidden.stopped).toBe(true);
+  expect(tab.video.calls).toEqual(["pause"]);
+  expect(tab.video.player.children.length).toBe(1);
+});
+
+test("instant playback works without player JavaScript methods", () => {
+  const tab = setup();
+  tab.configure({ instantPlayPause: true });
+  expect("showPlaybackIcon" in tab.video.player).toBe(false);
+  const event = tab.page.emit("click", { target: tab.video });
+  expect(event.stopped).toBe(true);
+  expect(tab.video.paused).toBe(true);
+  expect(tab.video.calls).toEqual(["pause"]);
+  expect(tab.video.player.children.length).toBe(1);
+});
+
+test("instant playback ignores a missing player root without failing", () => {
+  const tab = setup();
+  tab.configure({ instantPlayPause: true });
+  tab.video.player = null;
+  const event = tab.page.emit("click", { target: tab.video });
+  expect(event.stopped).toBeUndefined();
+  expect(event.cancelled).toBeUndefined();
+  expect(tab.video.paused).toBe(false);
+  expect(tab.video.calls).toEqual([]);
+});
+
+test("the center feedback replaces itself on repeated clicks and cleans up after fading out", () => {
+  const tab = setup();
+  tab.configure({ instantPlayPause: true });
+  tab.page.emit("click", { target: tab.video });
+  const first = tab.video.player.children[0];
+  tab.page.emit("click", { target: tab.video });
+  const second = tab.video.player.children[0];
+  expect(second).not.toBe(first);
+  expect(first.removed).toBe(true);
+  expect(first.animation.canceled).toBe(true);
+  expect(tab.video.player.children.length).toBe(1);
+  expect(second.children[0].children[0].attributes.d).toContain("M8 5v14l11-7z");
+  second.animation.finish();
+  expect(second.removed).toBe(true);
+  expect(tab.video.player.children).toEqual([]);
+});
+
+test("center feedback is removed on navigation, page exit and media reset", () => {
+  const tab = setup();
+  tab.configure({ instantPlayPause: true });
+  tab.page.emit("click", { target: tab.video });
+  const navigation = tab.video.player.children[0];
+  tab.page.document.emit("yt-navigate-finish");
+  expect(navigation.removed).toBe(true);
+  expect(tab.video.player.children).toEqual([]);
+
+  tab.page.emit("click", { target: tab.video });
+  const exit = tab.video.player.children[0];
+  tab.page.emit("pagehide");
+  expect(exit.removed).toBe(true);
+  expect(tab.video.player.children).toEqual([]);
+
+  tab.page.emit("click", { target: tab.video });
+  const reset = tab.video.player.children[0];
+  tab.video.emit("emptied");
+  expect(reset.removed).toBe(true);
+  expect(tab.video.player.children).toEqual([]);
+});
+
+test("two instant clicks restore playback and fullscreen still reaches the page", () => {
+  const tab = setup();
+  tab.configure({ instantPlayPause: true });
+  let fullscreen = 0;
+  tab.page.addEventListener("dblclick", () => { fullscreen++; });
+  const first = tab.page.emit("click", { target: tab.video, detail: 1 });
+  const second = tab.page.emit("click", { target: tab.video, detail: 2 });
+  expect(first.stopped).toBe(true);
+  expect(second.stopped).toBe(true);
+  expect(tab.video.paused).toBe(false);
+  expect(tab.video.calls).toEqual(["pause", "play"]);
+  expect(tab.video.player.children.length).toBe(1);
+  tab.page.emit("dblclick");
+  expect(fullscreen).toBe(1);
+});
+
+test("the focus click guard prevents instant playback from toggling again", () => {
+  const tab = setup();
+  tab.configure({ instantPlayPause: true });
+  tab.focus(false);
+  tab.focus(true);
+  expect(tab.video.paused).toBe(false);
+  tab.video.calls.length = 0;
+  tab.page.emit("pointerdown", { target: tab.video, timeStamp: 20 });
+  const event = tab.page.emit("click", { target: tab.video });
+  expect(event.stopped).toBe(true);
+  expect(tab.video.paused).toBe(false);
+  expect(tab.video.calls).toEqual([]);
+  expect(tab.video.player.children).toEqual([]);
+});
+
+test("instant playback handles active Shorts and live videos", () => {
+  for (const path of ["shorts", "live"]) {
+    const tab = setup();
+    tab.page.location = new URL(`https://www.youtube.com/${path}/clip`);
+    tab.configure({ instantPlayPause: true });
+    const event = tab.page.emit("click", { target: tab.video });
+    expect(event.stopped).toBe(true);
+    expect(tab.video.paused).toBe(true);
+    expect(tab.video.calls).toEqual(["pause"]);
+    expect(tab.video.player.children.length).toBe(1);
+  }
+});
+
+test("turning instant playback off restores the native click without changing the master switch", () => {
+  const tab = setup();
+  tab.configure({ instantPlayPause: true });
+  tab.configure({ instantPlayPause: true });
+  expect(tab.video.player.children).toEqual([]);
+  tab.page.emit("click", { target: tab.video });
+  const overlay = tab.video.player.children[0];
+  tab.configure({ instantPlayPause: false });
+  expect(overlay.removed).toBe(true);
+  expect(tab.video.player.children).toEqual([]);
+  const event = tab.page.emit("click", { target: tab.video });
+  expect(event.stopped).toBeUndefined();
+  expect(tab.video.paused).toBe(true);
+  expect(tab.video.calls).toEqual(["pause"]);
+});
+
+test("playback keyboard shortcuts make the native center feedback immediate", () => {
+  const variants = [
+    ["k", "KeyK"],
+    [" ", "Space"],
+    ["MediaPlayPause", "MediaPlayPause"],
+  ];
+  for (const [key, code] of variants) {
+    const tab = setup();
+    tab.configure({ instantPlayPause: true });
+    const keyEvent = tab.page.emit("keydown", { key, code, isTrusted: true, repeat: false });
+    expect(keyEvent.cancelled).toBeUndefined();
+    expect(keyEvent.stopped).toBeUndefined();
+    tab.page.emit("animationstart", {
+      target: tab.video.player.bezel,
+      isTrusted: true,
+      animationName: "ytp-delhi-modern-bezel-fadeout",
+    });
+    expect(tab.video.player.bezel.animations[0].currentTime).toBe(250);
+  }
+});
+
+test("non-playback, stale, editable and ad keyboard feedback keeps the native fade", () => {
+  let tab = setup();
+  tab.configure({ instantPlayPause: true });
+  tab.page.emit("keydown", { key: "k", code: "KeyK", isTrusted: true });
+  tab.page.emit("keydown", { key: "m", code: "KeyM", isTrusted: true });
+  tab.page.emit("animationstart", {
+    target: tab.video.player.bezel,
+    isTrusted: true,
+    animationName: "ytp-delhi-modern-bezel-fadeout",
+  });
+  expect(tab.video.player.bezel.animations[0].currentTime).toBe(0);
+
+  tab = setup();
+  tab.configure({ instantPlayPause: true });
+  tab.page.document.activeElement = { tagName: "INPUT", isContentEditable: false };
+  tab.page.emit("keydown", { key: "k", code: "KeyK", isTrusted: true });
+  tab.page.emit("animationstart", {
+    target: tab.video.player.bezel,
+    isTrusted: true,
+    animationName: "ytp-delhi-modern-bezel-fadeout",
+  });
+  expect(tab.video.player.bezel.animations[0].currentTime).toBe(0);
+
+  tab = setup();
+  tab.configure({ instantPlayPause: true });
+  tab.page.emit("keydown", { key: "k", code: "KeyK", isTrusted: true });
+  tab.page.performance.now = () => 1000;
+  tab.page.emit("animationstart", {
+    target: tab.video.player.bezel,
+    isTrusted: true,
+    animationName: "ytp-delhi-modern-bezel-fadeout",
+  });
+  expect(tab.video.player.bezel.animations[0].currentTime).toBe(0);
+
+  tab = setup();
+  tab.configure({ instantPlayPause: true });
+  tab.video.player.adShowing = true;
+  tab.page.emit("keydown", { key: "k", code: "KeyK", isTrusted: true });
+  tab.page.emit("animationstart", {
+    target: tab.video.player.bezel,
+    isTrusted: true,
+    animationName: "ytp-delhi-modern-bezel-fadeout",
+  });
+  expect(tab.video.player.bezel.animations[0].currentTime).toBe(0);
+
+  tab = setup();
+  tab.configure({ instantPlayPause: true });
+  tab.video.player.bezel.animations = [{
+    animationName: "ytp-bezel-fadeout",
+    currentTime: 0,
+    effect: {
+      getKeyframes() {
+        return [{ opacity: "1", offset: 0 }, { opacity: "0", offset: 1 }];
+      },
+      getComputedTiming() {
+        return { duration: 500, delay: 0 };
+      },
+    },
+  }];
+  tab.page.emit("keydown", { key: "k", code: "KeyK", isTrusted: true });
+  tab.page.emit("animationstart", {
+    target: tab.video.player.bezel,
+    isTrusted: true,
+    animationName: "ytp-bezel-fadeout",
+  });
+  expect(tab.video.player.bezel.animations[0].currentTime).toBe(0);
+});
+
+test("native center feedback in other players is left alone", () => {
+  const tab = setup();
+  tab.configure({ instantPlayPause: true });
+  const preview = makeVideo();
+  preview.preview = true;
+  tab.add(preview);
+  tab.page.emit("keydown", { key: "k", code: "KeyK", isTrusted: true });
+  tab.page.emit("animationstart", {
+    target: preview.player.bezel,
+    isTrusted: true,
+    animationName: "ytp-delhi-modern-bezel-fadeout",
+  });
+  expect(preview.player.bezel.animations[0].currentTime).toBe(0);
+  tab.page.emit("animationstart", {
+    target: tab.video.player.bezel,
+    isTrusted: true,
+    animationName: "ytp-delhi-modern-bezel-fadeout",
+  });
+  expect(tab.video.player.bezel.animations[0].currentTime).toBe(250);
+});
+
+test("mixed keyboard and mouse keep a single center feedback", () => {
+  const tab = setup();
+  tab.configure({ instantPlayPause: true });
+  const bezel = tab.video.player.bezel;
+  const wrapper = tab.video.player.bezelWrapper;
+  bezel.visible = true;
+  wrapper.style.setProperty("opacity", "0.75");
+  tab.page.emit("click", { target: tab.video });
+  expect(tab.video.player.children.length).toBe(1);
+  expect(wrapper.style.getPropertyValue("opacity")).toBe("0");
+  expect(bezel.animations[0].currentTime).toBe(0);
+
+  tab.page.emit("keydown", { key: "k", code: "KeyK", isTrusted: true });
+  expect(tab.video.player.children).toEqual([]);
+  expect(wrapper.style.getPropertyValue("opacity")).toBe("0.75");
+  expect(bezel.animations[0].currentTime).toBe(250);
+  tab.page.emit("animationstart", {
+    target: bezel,
+    isTrusted: true,
+    animationName: "ytp-delhi-modern-bezel-fadeout",
+  });
+  expect(tab.video.player.children).toEqual([]);
+  expect(wrapper.style.getPropertyValue("opacity")).toBe("0.75");
+  expect(bezel.animations[0].currentTime).toBe(250);
+
+  tab.page.emit("click", { target: tab.video });
+  expect(tab.video.player.children.length).toBe(1);
+  expect(wrapper.style.getPropertyValue("opacity")).toBe("0");
+  expect(bezel.animations[0].currentTime).toBe(250);
+  tab.page.emit("animationstart", {
+    target: bezel,
+    isTrusted: true,
+    animationName: "ytp-delhi-modern-bezel-fadeout",
+  });
+  expect(tab.video.player.children).toEqual([]);
+  expect(wrapper.style.getPropertyValue("opacity")).toBe("0.75");
+});
+
+test("touch and control pointer gestures do not adjust native feedback", () => {
+  let tab = setup();
+  tab.configure({ instantPlayPause: true });
+  tab.page.emit("pointerdown", { target: tab.video, pointerType: "touch", button: 0, isTrusted: true });
+  const touchClick = tab.page.emit("click", { target: tab.video });
+  expect(touchClick.stopped).toBeUndefined();
+  expect(tab.video.paused).toBe(false);
+  expect(tab.video.player.children).toEqual([]);
+
+  tab = setup();
+  tab.configure({ instantPlayPause: true });
+  tab.page.emit("keydown", { key: "k", code: "KeyK", isTrusted: true });
+  tab.page.emit("pointerdown", { target: tab.video, pointerType: "touch", button: 0, isTrusted: true });
+  tab.page.emit("animationstart", {
+    target: tab.video.player.bezel,
+    isTrusted: true,
+    animationName: "ytp-delhi-modern-bezel-fadeout",
+  });
+  expect(tab.video.player.bezel.animations[0].currentTime).toBe(0);
+
+  tab = setup();
+  tab.configure({ instantPlayPause: true });
+  tab.page.emit("keydown", { key: "k", code: "KeyK", isTrusted: true });
+  const control = { closest: () => null };
+  tab.page.emit("pointerdown", { target: control, pointerType: "mouse", button: 0, isTrusted: true });
+  tab.page.emit("animationstart", {
+    target: tab.video.player.bezel,
+    isTrusted: true,
+    animationName: "ytp-delhi-modern-bezel-fadeout",
+  });
+  expect(tab.video.player.bezel.animations[0].currentTime).toBe(0);
+});
+
+test("native feedback stays native while the feature is disabled", () => {
+  let tab = setup();
+  tab.page.emit("keydown", { key: "k", code: "KeyK", isTrusted: true });
+  tab.page.emit("animationstart", {
+    target: tab.video.player.bezel,
+    isTrusted: true,
+    animationName: "ytp-delhi-modern-bezel-fadeout",
+  });
+  expect(tab.video.player.bezel.animations[0].currentTime).toBe(0);
+
+  tab = setup();
+  tab.configure({ instantPlayPause: true });
+  tab.setEnabled(false);
+  tab.page.emit("keydown", { key: "k", code: "KeyK", isTrusted: true });
+  tab.page.emit("animationstart", {
+    target: tab.video.player.bezel,
+    isTrusted: true,
+    animationName: "ytp-delhi-modern-bezel-fadeout",
+  });
+  expect(tab.video.player.bezel.animations[0].currentTime).toBe(0);
+});
+
+test("disabling or navigating restores the hidden native feedback", () => {
+  let tab = setup();
+  tab.configure({ instantPlayPause: true });
+  tab.video.player.bezel.visible = true;
+  tab.page.emit("click", { target: tab.video });
+  const wrapper = tab.video.player.bezelWrapper;
+  expect(wrapper.style.getPropertyValue("opacity")).toBe("0");
+  tab.setEnabled(false);
+  expect(wrapper.style.getPropertyValue("opacity")).toBe("");
+  expect(tab.video.player.children).toEqual([]);
+
+  tab = setup();
+  tab.configure({ instantPlayPause: true });
+  tab.video.player.bezel.visible = true;
+  tab.page.emit("click", { target: tab.video });
+  const secondWrapper = tab.video.player.bezelWrapper;
+  expect(secondWrapper.style.getPropertyValue("opacity")).toBe("0");
+  tab.page.document.emit("yt-navigate-finish");
+  expect(secondWrapper.style.getPropertyValue("opacity")).toBe("");
+  expect(tab.video.player.children).toEqual([]);
+});
+
+test("a delayed keyboard animation does not replace newer click feedback", () => {
+  const tab = setup();
+  tab.configure({ instantPlayPause: true });
+  const bezel = tab.video.player.bezel;
+  const wrapper = tab.video.player.bezelWrapper;
+  tab.page.emit("keydown", { key: "k", code: "KeyK", isTrusted: true });
+  tab.video.pause();
+  tab.page.emit("pointerdown", {
+    target: tab.video,
+    pointerType: "mouse",
+    button: 0,
+    isTrusted: true,
+  });
+  tab.page.emit("click", { target: tab.video });
+  expect(tab.video.paused).toBe(false);
+  expect(tab.video.player.children.length).toBe(1);
+  const overlay = tab.video.player.children[0];
+  expect(overlay.children[0].children[0].attributes.d).toContain("M8 5v14l11-7z");
+
+  bezel.visible = true;
+  tab.page.emit("animationstart", {
+    target: bezel,
+    isTrusted: true,
+    animationName: "ytp-delhi-modern-bezel-fadeout",
+  });
+  expect(tab.video.player.children).toEqual([overlay]);
+  expect(overlay.children[0].children[0].attributes.d).toContain("M8 5v14l11-7z");
+  expect(wrapper.style.getPropertyValue("opacity")).toBe("0");
+  expect(bezel.animations[0].currentTime).toBe(0);
+
+  bezel.visible = false;
+  overlay.animation.finish();
+  expect(tab.video.player.children).toEqual([]);
+  expect(wrapper.style.getPropertyValue("opacity")).toBe("");
+});
+
+test("a later native gesture after a superseded keyboard animation is not hidden", () => {
+  const tab = setup();
+  tab.configure({ instantPlayPause: true });
+  const bezel = tab.video.player.bezel;
+  const wrapper = tab.video.player.bezelWrapper;
+  tab.page.emit("keydown", { key: "k", code: "KeyK", isTrusted: true });
+  tab.video.pause();
+  tab.page.emit("pointerdown", {
+    target: tab.video,
+    pointerType: "mouse",
+    button: 0,
+    isTrusted: true,
+  });
+  tab.page.emit("click", { target: tab.video });
+  bezel.visible = true;
+  tab.page.emit("animationstart", {
+    target: bezel,
+    isTrusted: true,
+    animationName: "ytp-delhi-modern-bezel-fadeout",
+  });
+  expect(wrapper.style.getPropertyValue("opacity")).toBe("0");
+
+  tab.page.emit("animationstart", {
+    target: bezel,
+    isTrusted: true,
+    animationName: "ytp-delhi-modern-bezel-fadeout",
+  });
+  expect(wrapper.style.getPropertyValue("opacity")).toBe("");
+  expect(tab.video.player.children).toEqual([]);
+  expect(bezel.animations[0].currentTime).toBe(0);
+});
+
+function clickVideoTwice(tab) {
+  for (const detail of [1, 2]) {
+    tab.page.emit("pointerdown", {
+      target: tab.video,
+      pointerType: "mouse",
+      button: 0,
+      isTrusted: true,
+    });
+    tab.page.emit("click", { target: tab.video, detail });
+  }
+}
+
+function doubleClickVideo(tab) {
+  clickVideoTwice(tab);
+  tab.page.emit("dblclick", { target: tab.video, isTrusted: true });
+}
+
+test("fullscreen double-click preserves a manually paused video", () => {
+  const tab = setup();
+  tab.configure({ instantPlayPause: true });
+  tab.video.pause();
+  doubleClickVideo(tab);
+  expect(tab.video.paused).toBe(true);
+  expect(tab.timers.some((timer) => timer.delay === 600)).toBe(true);
+
+  tab.video.paused = false;
+  tab.video.emit("play");
+  expect(tab.video.paused).toBe(true);
+
+  tab.video.paused = false;
+  tab.page.document.emit("fullscreenchange");
+  expect(tab.video.paused).toBe(true);
+
+  tab.page.emit("pointerdown", {
+    target: tab.video,
+    pointerType: "mouse",
+    button: 0,
+    isTrusted: true,
+  });
+  tab.video.paused = false;
+  tab.video.emit("play");
+  expect(tab.video.paused).toBe(false);
+});
+
+test("fullscreen double-click preserves a playing video", () => {
+  const tab = setup();
+  tab.configure({ instantPlayPause: true });
+  doubleClickVideo(tab);
+  expect(tab.video.paused).toBe(false);
+
+  tab.video.paused = true;
+  tab.video.emit("pause");
+  expect(tab.video.paused).toBe(false);
+
+  tab.video.paused = true;
+  tab.page.document.emit("fullscreenchange");
+  expect(tab.video.paused).toBe(false);
+});
+
+test("fullscreen correction expires and ignores invalid click sequences", () => {
+  let tab = setup();
+  tab.configure({ instantPlayPause: true });
+  tab.video.pause();
+  doubleClickVideo(tab);
+  const guardTimer = tab.timers.find((timer) => timer.delay === 600 && !timer.cancelled);
+  expect(guardTimer).toBeDefined();
+  guardTimer.callback();
+  tab.video.paused = false;
+  tab.video.emit("play");
+  expect(tab.video.paused).toBe(false);
+
+  tab = setup();
+  tab.configure({ instantPlayPause: true });
+  tab.video.pause();
+  tab.page.emit("pointerdown", {
+    target: tab.video,
+    pointerType: "mouse",
+    button: 0,
+    isTrusted: true,
+  });
+  tab.page.emit("click", { target: tab.video });
+  const control = { closest: () => null };
+  tab.page.emit("pointerdown", {
+    target: control,
+    pointerType: "mouse",
+    button: 0,
+    isTrusted: true,
+  });
+  tab.page.emit("pointerdown", {
+    target: tab.video,
+    pointerType: "mouse",
+    button: 0,
+    isTrusted: true,
+  });
+  tab.page.emit("click", { target: tab.video, detail: 2 });
+  tab.page.emit("dblclick", { target: tab.video, isTrusted: true });
+  tab.video.paused = false;
+  tab.page.document.emit("fullscreenchange");
+  expect(tab.video.paused).toBe(false);
+});
+
+test("fullscreen correction is limited to the video that was double-clicked", () => {
+  const tab = setup();
+  tab.configure({ instantPlayPause: true });
+  const preview = makeVideo();
+  preview.preview = true;
+  tab.add(preview);
+  tab.video.pause();
+  clickVideoTwice(tab);
+  tab.page.emit("dblclick", { target: preview, isTrusted: true });
+  tab.video.paused = false;
+  tab.page.document.emit("fullscreenchange");
+  expect(tab.video.paused).toBe(false);
+});
+
+test("emptying an unrelated video keeps the active click feedback", () => {
+  const tab = setup();
+  tab.configure({ instantPlayPause: true });
+  const secondary = makeVideo();
+  secondary.preview = true;
+  tab.add(secondary);
+  tab.video.player.bezel.visible = true;
+  tab.page.emit("pointerdown", {
+    target: tab.video,
+    pointerType: "mouse",
+    button: 0,
+    isTrusted: true,
+  });
+  tab.page.emit("click", { target: tab.video });
+  expect(tab.video.player.children.length).toBe(1);
+  expect(tab.video.player.bezelWrapper.style.getPropertyValue("opacity")).toBe("0");
+
+  secondary.emit("emptied");
+  expect(tab.video.player.children.length).toBe(1);
+  expect(tab.video.player.bezelWrapper.style.getPropertyValue("opacity")).toBe("0");
+
+  tab.video.emit("emptied");
+  expect(tab.video.player.children).toEqual([]);
+  expect(tab.video.player.bezelWrapper.style.getPropertyValue("opacity")).toBe("");
+});
+
+test("emptying an unrelated video keeps the fullscreen correction", () => {
+  const tab = setup();
+  tab.configure({ instantPlayPause: true });
+  const secondary = makeVideo();
+  secondary.preview = true;
+  tab.add(secondary);
+  tab.video.pause();
+  doubleClickVideo(tab);
+  const guardTimer = tab.timers.find((timer) => timer.delay === 600 && !timer.cancelled);
+  expect(guardTimer).toBeDefined();
+
+  secondary.emit("emptied");
+  expect(guardTimer.cancelled).toBe(false);
+  tab.video.paused = false;
+  tab.video.emit("play");
+  expect(tab.video.paused).toBe(true);
+
+  tab.video.emit("emptied");
+  expect(guardTimer.cancelled).toBe(true);
+  tab.video.paused = false;
+  tab.video.emit("play");
+  expect(tab.video.paused).toBe(false);
+});
+
+test("a protected refocus click pairs with the next click for fullscreen correction", () => {
+  const tab = setup();
+  tab.configure({ instantPlayPause: true });
+  tab.focus(false);
+  tab.focus(true);
+  expect(tab.video.paused).toBe(false);
+
+  tab.page.emit("pointerdown", { target: tab.video, timeStamp: 20 });
+  tab.page.emit("click", { target: tab.video, detail: 1 });
+  expect(tab.video.paused).toBe(false);
+  expect(tab.video.player.children).toEqual([]);
+
+  tab.page.emit("pointerdown", { target: tab.video, timeStamp: 30 });
+  tab.page.emit("click", { target: tab.video, detail: 2 });
+  expect(tab.video.paused).toBe(true);
+  expect(tab.video.player.children.length).toBe(1);
+
+  tab.page.emit("dblclick", { target: tab.video, isTrusted: true });
+  expect(tab.video.paused).toBe(false);
+  expect(tab.video.player.children).toEqual([]);
+  expect(tab.timers.some((timer) => timer.delay === 600 && !timer.cancelled)).toBe(true);
+});
+
+test("a browser-recognized slow double-click still pairs", () => {
+  const tab = setup();
+  tab.configure({ instantPlayPause: true });
+  tab.video.pause();
+  tab.page.emit("pointerdown", {
+    target: tab.video,
+    pointerType: "mouse",
+    button: 0,
+    isTrusted: true,
+  });
+  tab.page.emit("click", { target: tab.video, detail: 1 });
+  tab.page.performance.now = () => 1000;
+  tab.page.emit("pointerdown", {
+    target: tab.video,
+    pointerType: "mouse",
+    button: 0,
+    isTrusted: true,
+  });
+  tab.page.emit("click", { target: tab.video, detail: 2 });
+  tab.page.emit("dblclick", { target: tab.video, isTrusted: true });
+  expect(tab.video.paused).toBe(true);
+  expect(tab.video.player.children).toEqual([]);
+  expect(tab.timers.some((timer) => timer.delay === 600 && !timer.cancelled)).toBe(true);
+});
+
+test("independent detail-1 clicks stay independent even when close together", () => {
+  const tab = setup();
+  tab.configure({ instantPlayPause: true });
+  tab.video.pause();
+  for (let index = 0; index < 2; index++) {
+    tab.page.emit("pointerdown", {
+      target: tab.video,
+      pointerType: "mouse",
+      button: 0,
+      isTrusted: true,
+    });
+    tab.page.emit("click", { target: tab.video, detail: 1 });
+  }
+  expect(tab.video.paused).toBe(true);
+  expect(tab.video.player.children.length).toBe(1);
+  tab.page.emit("dblclick", { target: tab.video, isTrusted: true });
+  expect(tab.video.player.children.length).toBe(1);
+  expect(tab.timers.some((timer) => timer.delay === 600 && !timer.cancelled)).toBe(false);
+});
+
+test("a keyboard animation delayed past its window still yields to active click feedback", () => {
+  const tab = setup();
+  tab.configure({ instantPlayPause: true });
+  const bezel = tab.video.player.bezel;
+  const wrapper = tab.video.player.bezelWrapper;
+  tab.page.emit("keydown", { key: "k", code: "KeyK", isTrusted: true });
+  tab.video.pause();
+  tab.page.emit("pointerdown", {
+    target: tab.video,
+    pointerType: "mouse",
+    button: 0,
+    isTrusted: true,
+  });
+  tab.page.emit("click", { target: tab.video });
+  expect(tab.video.paused).toBe(false);
+  expect(tab.video.player.children.length).toBe(1);
+  const overlay = tab.video.player.children[0];
+
+  tab.page.performance.now = () => 500;
+  bezel.visible = true;
+  tab.page.emit("animationstart", {
+    target: bezel,
+    isTrusted: true,
+    animationName: "ytp-delhi-modern-bezel-fadeout",
+  });
+  expect(tab.video.player.children).toEqual([overlay]);
+  expect(wrapper.style.getPropertyValue("opacity")).toBe("0");
+  expect(bezel.animations[0].currentTime).toBe(0);
+});
+
+test("a much later click does not revive a stale keyboard action", () => {
+  const tab = setup();
+  tab.page.performance.now = () => 0;
+  tab.configure({ instantPlayPause: true });
+  const bezel = tab.video.player.bezel;
+  const wrapper = tab.video.player.bezelWrapper;
+  tab.page.emit("keydown", { key: "k", code: "KeyK", isTrusted: true });
+  tab.video.pause();
+  tab.page.performance.now = () => 1000;
+  tab.page.emit("pointerdown", {
+    target: tab.video,
+    pointerType: "mouse",
+    button: 0,
+    isTrusted: true,
+  });
+  tab.page.emit("click", { target: tab.video });
+  expect(tab.video.paused).toBe(false);
+  expect(tab.video.player.children.length).toBe(1);
+
+  tab.page.performance.now = () => 1200;
+  bezel.visible = true;
+  tab.page.emit("animationstart", {
+    target: bezel,
+    isTrusted: true,
+    animationName: "ytp-delhi-modern-bezel-fadeout",
+  });
+  expect(tab.video.player.children).toEqual([]);
+  expect(wrapper.style.getPropertyValue("opacity")).toBe("");
+  expect(bezel.animations[0].currentTime).toBe(0);
+});
+
+test("a superseded key is not retained after its click feedback finishes", () => {
+  const tab = setup();
+  tab.configure({ instantPlayPause: true });
+  const bezel = tab.video.player.bezel;
+  const wrapper = tab.video.player.bezelWrapper;
+  tab.page.emit("keydown", { key: "k", code: "KeyK", isTrusted: true });
+  tab.video.pause();
+  tab.page.emit("pointerdown", {
+    target: tab.video,
+    pointerType: "mouse",
+    button: 0,
+    isTrusted: true,
+  });
+  tab.page.emit("click", { target: tab.video });
+  const overlay = tab.video.player.children[0];
+  overlay.animation.finish();
+  expect(tab.video.player.children).toEqual([]);
+
+  tab.page.performance.now = () => 500;
+  bezel.visible = true;
+  tab.page.emit("animationstart", {
+    target: bezel,
+    isTrusted: true,
+    animationName: "ytp-delhi-modern-bezel-fadeout",
+  });
+  expect(tab.video.player.children).toEqual([]);
+  expect(wrapper.style.getPropertyValue("opacity")).toBe("");
+  expect(bezel.animations[0].currentTime).toBe(0);
+});
+
+test("a 300 ms replacement click supersedes delayed keyboard feedback", () => {
+  const tab = setup();
+  tab.page.performance.now = () => 0;
+  tab.configure({ instantPlayPause: true });
+  const bezel = tab.video.player.bezel;
+  const wrapper = tab.video.player.bezelWrapper;
+  tab.page.emit("keydown", { key: "k", code: "KeyK", isTrusted: true });
+  tab.video.pause();
+  tab.page.performance.now = () => 300;
+  tab.page.emit("pointerdown", {
+    target: tab.video,
+    pointerType: "mouse",
+    button: 0,
+    isTrusted: true,
+  });
+  tab.page.emit("click", { target: tab.video });
+  expect(tab.video.paused).toBe(false);
+  expect(tab.video.player.children.length).toBe(1);
+  const overlay = tab.video.player.children[0];
+
+  tab.page.performance.now = () => 340;
+  bezel.visible = true;
+  tab.page.emit("animationstart", {
+    target: bezel,
+    isTrusted: true,
+    animationName: "ytp-delhi-modern-bezel-fadeout",
+  });
+  expect(tab.video.player.children).toEqual([overlay]);
+  expect(wrapper.style.getPropertyValue("opacity")).toBe("0");
+  expect(bezel.animations[0].currentTime).toBe(0);
+});
+
+test("a superseded keyboard association ends with its replacement overlay", () => {
+  const tab = setup();
+  tab.page.performance.now = () => 0;
+  tab.configure({ instantPlayPause: true });
+  const bezel = tab.video.player.bezel;
+  const wrapper = tab.video.player.bezelWrapper;
+  tab.page.emit("keydown", { key: "k", code: "KeyK", isTrusted: true });
+  tab.video.pause();
+  tab.page.performance.now = () => 300;
+  tab.page.emit("pointerdown", {
+    target: tab.video,
+    pointerType: "mouse",
+    button: 0,
+    isTrusted: true,
+  });
+  tab.page.emit("click", { target: tab.video });
+  const firstOverlay = tab.video.player.children[0];
+  firstOverlay.animation.finish();
+  expect(tab.video.player.children).toEqual([]);
+
+  tab.page.performance.now = () => 5000;
+  tab.page.emit("pointerdown", {
+    target: tab.video,
+    pointerType: "mouse",
+    button: 0,
+    isTrusted: true,
+  });
+  tab.page.emit("click", { target: tab.video });
+  expect(tab.video.player.children.length).toBe(1);
+
+  tab.page.performance.now = () => 5100;
+  bezel.visible = true;
+  tab.page.emit("animationstart", {
+    target: bezel,
+    isTrusted: true,
+    animationName: "ytp-delhi-modern-bezel-fadeout",
+  });
+  expect(tab.video.player.children).toEqual([]);
+  expect(wrapper.style.getPropertyValue("opacity")).toBe("");
+  expect(bezel.animations[0].currentTime).toBe(0);
+});
+
+test("a rapid replacement click keeps the keyboard association", () => {
+  const tab = setup();
+  tab.page.performance.now = () => 0;
+  tab.configure({ instantPlayPause: true });
+  const bezel = tab.video.player.bezel;
+  const wrapper = tab.video.player.bezelWrapper;
+  tab.page.emit("keydown", { key: "k", code: "KeyK", isTrusted: true });
+  tab.video.pause();
+  tab.page.performance.now = () => 300;
+  tab.page.emit("pointerdown", {
+    target: tab.video,
+    pointerType: "mouse",
+    button: 0,
+    isTrusted: true,
+  });
+  tab.page.emit("click", { target: tab.video });
+  tab.page.performance.now = () => 500;
+  tab.page.emit("pointerdown", {
+    target: tab.video,
+    pointerType: "mouse",
+    button: 0,
+    isTrusted: true,
+  });
+  tab.page.emit("click", { target: tab.video });
+  expect(tab.video.player.children.length).toBe(1);
+  const overlay = tab.video.player.children[0];
+
+  tab.page.performance.now = () => 600;
+  bezel.visible = true;
+  tab.page.emit("animationstart", {
+    target: bezel,
+    isTrusted: true,
+    animationName: "ytp-delhi-modern-bezel-fadeout",
+  });
+  expect(tab.video.player.children).toEqual([overlay]);
+  expect(wrapper.style.getPropertyValue("opacity")).toBe("0");
+  expect(bezel.animations[0].currentTime).toBe(0);
+});
+
+test("canceling a replacement overlay drops its keyboard association", () => {
+  const tab = setup();
+  tab.page.performance.now = () => 0;
+  tab.configure({ instantPlayPause: true });
+  const bezel = tab.video.player.bezel;
+  const wrapper = tab.video.player.bezelWrapper;
+  tab.page.emit("keydown", { key: "k", code: "KeyK", isTrusted: true });
+  tab.video.pause();
+  tab.page.performance.now = () => 300;
+  tab.page.emit("pointerdown", {
+    target: tab.video,
+    pointerType: "mouse",
+    button: 0,
+    isTrusted: true,
+  });
+  tab.page.emit("click", { target: tab.video });
+  tab.page.performance.now = () => 1000;
+  tab.page.emit("pointerdown", {
+    target: tab.video,
+    pointerType: "mouse",
+    button: 0,
+    isTrusted: true,
+  });
+  tab.page.emit("click", { target: tab.video });
+  expect(tab.video.player.children.length).toBe(1);
+
+  tab.page.performance.now = () => 1100;
+  bezel.visible = true;
+  tab.page.emit("animationstart", {
+    target: bezel,
+    isTrusted: true,
+    animationName: "ytp-delhi-modern-bezel-fadeout",
+  });
+  expect(tab.video.player.children).toEqual([]);
+  expect(wrapper.style.getPropertyValue("opacity")).toBe("");
+  expect(bezel.animations[0].currentTime).toBe(0);
 });

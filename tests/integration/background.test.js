@@ -210,3 +210,30 @@ test("the background identifies the sending tab without querying browsing histor
   expect(active).toBe(false);
   expect(extension.tabs.query).not.toHaveBeenCalled();
 });
+
+test("instant play and pause is off by default and persists independently", async () => {
+  const { extension, api } = setup();
+  expect((await api.readSettings()).instantPlayPause).toBe(false);
+  await extension.storage.local.set({ instantPlayPause: true });
+  const settings = await api.readSettings();
+  expect(settings.instantPlayPause).toBe(true);
+  expect(settings.enabled).toBe(true);
+});
+
+test("missing stored settings fall back to their declared defaults", async () => {
+  const { extension, api } = setup();
+  extension.storage.local.get = async () => ({});
+  const settings = await api.readSettings();
+  expect(settings.instantPlayPause).toBe(false);
+  expect(settings.pauseOnTabSwitch).toBe(true);
+  expect(settings.enabled).toBe(true);
+});
+
+test("removing a stored preference restores its declared default", async () => {
+  const { extension, api } = setup();
+  const states = [];
+  await api.watchSettings((settings) => states.push(settings.instantPlayPause), (error) => { throw error; });
+  extension.storage.onChanged.send({ instantPlayPause: {} }, "local");
+  expect(states.at(-1)).toBe(false);
+  expect(states).toEqual([false, false]);
+});

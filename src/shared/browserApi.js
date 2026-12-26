@@ -9,6 +9,10 @@ export function browserApi(api = globalThis.browser ?? globalThis.chrome) {
     const stored = await storage.local.get(settingsDefaults);
     const settings = {};
     for (const key of Object.keys(settingsDefaults)) {
+      if (stored[key] === undefined) {
+        settings[key] = settingsDefaults[key];
+        continue;
+      }
       settings[key] = stored[key] !== false;
     }
     return settings;
@@ -42,9 +46,14 @@ export function browserApi(api = globalThis.browser ?? globalThis.chrome) {
       }
       const updates = {};
       for (const key of Object.keys(settingsDefaults)) {
-        if (changes[key]) {
-          updates[key] = changes[key].newValue !== false;
+        if (!changes[key]) {
+          continue;
         }
+        if (changes[key].newValue === undefined) {
+          updates[key] = settingsDefaults[key];
+          continue;
+        }
+        updates[key] = changes[key].newValue !== false;
       }
       if (Object.keys(updates).length === 0) {
         return;

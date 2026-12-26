@@ -6,6 +6,7 @@ export const featureDefaults = {
   protectFocusClick: true,
   showBadges: true,
   useShortcut: true,
+  instantPlayPause: false,
 };
 
 export const settingsDefaults = { enabled: true, ...featureDefaults };
